@@ -13,7 +13,7 @@ import timeit
 import urllib.request
 import subprocess
 from threading import Lock
-import filecmp
+import tempfile
 import traceback
 import shlex
 
@@ -280,118 +280,55 @@ def run_tests(tests, root_dir, jobs):
     return errors
 
 
-def test_umka():
-    class Test:
-        def __init__(self, path, deps):
-            self.path = os.path.realpath(path)
-            self.name = os.path.basename(path)
-            self.deps = deps
-            filename_no_ext = os.path.splitext(self.path)[0]
-            self.ref_log = f"{filename_no_ext}.ref.log"
-            self.out_log = f"{filename_no_ext}.out.log"
-            self.ref_png = f"{filename_no_ext}.ref.png"
-            self.out_png = f"{filename_no_ext}.out.png"
-            self.log_diff = f"{filename_no_ext}.log.diff"
-            self.check_png = os.path.exists(self.ref_png)
+def umka_test_cases():
+    """The UMKa cases the kernel runner runs: the non-filesystem ones."""
+    def is_filesystem_case(test_dir):
+        try:
+            with open(f"{test_dir}/tags.txt") as f:
+                return any(tag.startswith("fs:") for tag in f.read().split())
+        except FileNotFoundError:
+            return False
 
-    def find_tests():
-        def find_test_dependencies(umka_shell_command_file):
-            # TODO: Cache the result to not parse tests on each run.
-            deps = set()
-            with open(umka_shell_command_file) as f:
-                test_dir = os.path.dirname(umka_shell_command_file)
-                for line in f:
-                    parts = line.split()
-                    for dependent in ("disk_add", "ramdisk_init"):
-                       try:
-                            idx = parts.index(dependent)
-                            relative_img_path = parts[idx + 1]
-                            dep_path = f"{test_dir}/{relative_img_path}"
-                            deps.add(os.path.realpath(dep_path))
-                       except:
-                          pass
-            return tuple(deps)
-
-        tests = []
-        for umka_shell_command_file in os.listdir("umka/test"):
-            umka_shell_command_file = f"umka/test/{umka_shell_command_file}"
-            if not umka_shell_command_file.endswith(".t"):
-                continue
-            if not os.path.isfile(umka_shell_command_file):
-                continue
-            deps = find_test_dependencies(umka_shell_command_file)
-            tests.append(Test(umka_shell_command_file, deps))
-
-        return tests
-
-    print("\nCollecting UMKa tests.", flush = True)
-    tests = find_tests()
-    # Excluded: #acpi_.
-    tags_to_tests = ("#xfs_", "#xfsv5_", "#exfat_", "#fat_", "#ext_", "#s05k_",
-                     "#s4k_", "#f30_", "#f70_", "#f70s0_", "#f70s1_", "#f70s5_",
-                     "#lookup_", "#bug_", "#xattr_", "#unicode_", "#draw_",
-                     "#coverage_", "#i40_", "#net_", "#arp_", "#input_",
-                     "#gpt_", "#uevent_")
-    tests_to_run = []
-    for test in tests:
-        # If none of required tags are in the test name - skip it.
-        for tag in tags_to_tests:
-            if tag in test.name:
-                break
-        else:
+    cases = []
+    for test_name in sorted(os.listdir("umka/test")):
+        if (len(test_name) < 4 or test_name[0] != "t"
+                or not test_name[1:4].isdigit()):
             continue
-
-        # Check test dependencies.
-        unmet_deps = []
-        for dep in test.deps:
-            if not os.path.exists(dep):
-                unmet_deps.append(dep)
-
-        if len(unmet_deps) > 0:
-            print(f"*** WARNING: Test {test.name} has been skipped, unmet dependencies:")
-            for dep in unmet_deps:
-                print(f"- {os.path.basename(dep)}")
+        test_dir = f"umka/test/{test_name}"
+        if not os.path.isfile(f"{test_dir}/run.us"):
             continue
+        if is_filesystem_case(test_dir):
+            continue
+        cases.append(test_name)
+    return cases
 
-        tests_to_run.append(test)
 
-    failed_tests = []
-    test_count = len(tests_to_run)
-    test_i = 1
-    print("\nRunning UMKa tests.")
-    for test in tests_to_run:
-        print(f"[{test_i}/{test_count}] Running test {test.name}... ", end = "", flush = True)
-        if os.system(f"(cd umka/test && ../umka_shell -ri {test.path} -o {test.out_log})") != 0:
-            failed_tests.append((test, ["abort"]))
-            print("ABORT")
-        else:
-            fail_reasons = []
-            if not filecmp.cmp(test.out_log, test.ref_log):
-                fail_reasons.append("log")
-            if test.check_png and not filecmp.cmp(test.out_png, test.ref_png):
-                fail_reasons.append("png")
-            if fail_reasons:
-                failed_tests.append((test, fail_reasons))
-                print("FAILURE")
-            else:
-                print("SUCCESS")
-        test_i += 1
+def umka_test_images():
+    """The images the selected cases need, by the names img/gen.sh uses."""
+    images = set()
+    for test_name in umka_test_cases():
+        with open(f"umka/test/{test_name}/run.us") as f:
+            for line in f:
+                parts = line.split()
+                for command in ("disk_add", "ramdisk_init"):
+                    if command in parts:
+                        index = parts.index(command) + 1
+                        if index < len(parts):
+                            images.add(os.path.basename(parts[index]))
+    return sorted(images)
 
-    if len(failed_tests) != 0:
-        print("\nFailed UMKa tests:")
-        for failed_test in failed_tests:
-            test = failed_test[0]
-            reasons = failed_test[1]
-            message = f"- {test.name}"
-            if "log" in reasons:
-                os.system(f"git --no-pager diff --no-index {test.ref_log} {test.out_log} > {test.log_diff}")
-                message += f"\n  - logs differ: {test.log_diff}"
-            if "png" in reasons:
-                message += f"\n  - pngs are different:\n"
-                message += f"    - {test.ref_png}\n"
-                message += f"    - {test.out_png}"
-            print(message)
-    return len(failed_tests)
+
+def test_umka(jobs):
+    print("\nRunning UMKa tests.", flush = True)
+    tests = umka_test_cases()
+    print(f"Skipping the filesystem cases, running {len(tests)} case(s).")
+    with tempfile.TemporaryDirectory() as run_dir:
+        for test_name in tests:
+            os.symlink(os.path.abspath(f"umka/test/{test_name}"),
+                       os.path.join(run_dir, test_name))
+        process = subprocess.run([os.path.abspath("umka/runtests"),
+                                  f"-j{jobs}"], cwd=run_dir)
+    return 1 if process.returncode != 0 else 0
 
 
 def build_umka():
@@ -400,9 +337,9 @@ def build_umka():
     env["KOLIBRIOS"] = os.path.abspath("../../")
     env["HOST"] = "linux"
     env["CC"] = "clang"
-    popen = subprocess.Popen(shlex.split("make --silent -C umka umka_shell default.skn"), env = env)
+    popen = subprocess.Popen(shlex.split("make --silent -C umka umka_shell default.skn runtests"), env = env)
     if popen.wait() != 0:
-        subprocess.Popen(shlex.split("make --no-print-directory -C umka clean umka_shell default.skn"), env = env)
+        subprocess.Popen(shlex.split("make --no-print-directory -C umka clean umka_shell default.skn runtests"), env = env)
     if os.system("make --silent -C umka/apps board_cycle") != 0:
         os.system("make --no-print-directory -C umka/apps clean board_cycle")
     if os.system("make --silent -C umka/tools all") != 0:
@@ -410,7 +347,9 @@ def build_umka():
     print("Done.")
 
     print("\nGenerating images for UMKa tests.", flush = True)
-    os.system("(cd umka/img && sudo ./gen.sh)")
+    images = umka_test_images()
+    if images:
+        subprocess.run(["sudo", "./gen.sh", *images], cwd="umka/img")
 
 
 def download_umka():
@@ -440,7 +379,7 @@ if __name__ == "__main__":
     if use_umka:
         download_umka()
         build_umka()
-        failed += test_umka()
+        failed += test_umka(args.jobs)
     tests = collect_tests()
     failed += len(run_tests(tests, root_dir, args.jobs))
     sys.exit(1 if failed else 0)
