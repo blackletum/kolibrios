@@ -17,14 +17,14 @@ import filecmp
 import traceback
 import shlex
 
-sys.path.append('test')
-import common
-
-# tup aborts when the kernel denies unprivileged user namespaces; the retry
-# lives in _tools/lib/tup.py and is shared with the workspace build.
+# _tools holds the tup retry and the floppy image helper; it must be on the
+# path before common, which imports lib.makeflop.
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "..", "..", "_tools"))
 from lib.tup import run_tup
+
+sys.path.append('test')
+import common
 
 use_umka = False
 
