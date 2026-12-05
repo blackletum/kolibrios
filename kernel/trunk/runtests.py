@@ -20,6 +20,12 @@ import shlex
 sys.path.append('test')
 import common
 
+# tup aborts when the kernel denies unprivileged user namespaces; the retry
+# lives in _tools/lib/tup.py and is shared with the workspace build.
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "..", "..", "_tools"))
+from lib.tup import run_tup
+
 use_umka = False
 
 
@@ -73,11 +79,6 @@ def parse_args():
 
 def log(s, end="\n"):
     print(s, end=end, flush=True)
-
-
-def check_retcode(command):
-    popen = subprocess.Popen(shlex.split(command))
-    return popen.wait()
 
 
 def execute(s, mute=False):
@@ -145,6 +146,18 @@ def check_tools(tools):
         sys.exit(1)
 
 
+def tup_root():
+    """The nearest directory above this script that holds Tuprules.lua."""
+    path = os.path.dirname(os.path.abspath(__file__))
+    while True:
+        if os.path.isfile(os.path.join(path, "Tuprules.lua")):
+            return path
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+
+
 def prepare_test_img(builds_dir):
     # Get IMG
     if not os.path.exists("kolibri_test.img"):
@@ -167,9 +180,15 @@ def prepare_test_img(builds_dir):
     # Get test kernel.  The default run goes through the build system every
     # time, so the test exercises this checkout and not a stale image.
     if builds_dir is None:
-        if check_retcode("tup dbconfig") != 0:
-            execute("tup init")
-        execute("tup kernel.mnt.pretest")
+        root = tup_root()
+        if root is None:
+            log("runtests.py: no directory with Tuprules.lua above this script")
+            sys.exit(1)
+        if run_tup(["dbconfig"])[0] != 0:
+            if run_tup(["init"], cwd=root)[0] != 0:
+                sys.exit(1)
+        if run_tup(["kernel.mnt.pretest"])[0] != 0:
+            sys.exit(1)
     elif not os.path.exists("kernel.mnt.pretest"):
         kernel_mnt_pretest_subpath = "data/kernel/trunk/kernel.mnt.pretest"
         kernel_mnt_pretest = f"{builds_dir}/{kernel_mnt_pretest_subpath}"
