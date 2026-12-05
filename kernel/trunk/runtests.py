@@ -35,7 +35,7 @@ def execute(s, mute=False):
     code = os.system(f"{s}{mute}")
     if code:
         print(f"Command returned {code}: \"{s}\"")
-        exit(-1)
+        sys.exit(1)
 
 
 def download(link, path):
@@ -92,16 +92,15 @@ def check_tools(tools):
         for _, package in not_exists:
             install_command += f' {package}'
         log(f"Try to install with:\n  {install_command}\n")
-        exit()
+        sys.exit(1)
 
 
 def prepare_test_img():
-    # TODO: Always recompile the kernel (after build system is done?)
     # Get IMG
     if not os.path.exists("kolibri_test.img"):
         if len(sys.argv) == 1:
-            download("http://builds.kolibrios.org/eng/data/data/kolibri.img",
-                     "kolibri_test.img")
+            download("https://builds.kolibrios.org/ci/latest/en_US/data/data/"
+                     "kolibri.img", "kolibri_test.img")
         else:
             builds_eng = sys.argv[1]
             execute(f"cp {builds_eng}/data/data/kolibri.img kolibri_test.img")
@@ -116,17 +115,17 @@ def prepare_test_img():
     img.delete_path("DEMOS")
     img.delete_path("3D")
 
-    # Get test kernel
-    if not os.path.exists("kernel.mnt.pretest"):
-        if len(sys.argv) == 1:
-            if check_retcode("tup dbconfig") != 0:
-                execute("tup init")
-            execute("tup kernel.mnt.pretest")
-        else:
-            builds_eng = sys.argv[1]
-            kernel_mnt_pretest_subpath = "data/kernel/trunk/kernel.mnt.pretest"
-            kernel_mnt_pretest = f"{builds_eng}/{kernel_mnt_pretest_subpath}"
-            execute(f"cp {kernel_mnt_pretest} kernel.mnt.pretest", mute=True)
+    # Get test kernel.  The default run goes through the build system every
+    # time, so the test exercises this checkout and not a stale image.
+    if len(sys.argv) == 1:
+        if check_retcode("tup dbconfig") != 0:
+            execute("tup init")
+        execute("tup kernel.mnt.pretest")
+    elif not os.path.exists("kernel.mnt.pretest"):
+        builds_dir = sys.argv[1]
+        kernel_mnt_pretest_subpath = "data/kernel/trunk/kernel.mnt.pretest"
+        kernel_mnt_pretest = f"{builds_dir}/{kernel_mnt_pretest_subpath}"
+        execute(f"cp {kernel_mnt_pretest} kernel.mnt.pretest", mute=True)
 
     # Put the kernel into IMG
     with open("kernel.mnt.pretest", "rb") as kernel_mnt_pretest:
@@ -151,7 +150,7 @@ def collect_tests():
     return tests
 
 
-def run_tests_serially_thread(test, root_dir):
+def run_tests_serially_thread(tests, root_dir):
     print("\nRunning QEMU tests.")
     errors = []
     test_number = 1
@@ -179,12 +178,16 @@ def run_tests_serially_thread(test, root_dir):
             print(f"\n{test}: {str(exception)}\n\nTraceback:")
             traceback.print_tb(exception.__traceback__)
             print(f"\nQemu command:\n  {exception.cmd()}\n")
+    return errors
 
 
 def run_tests_serially(tests, root_dir):
-    thread = Thread(target=run_tests_serially_thread, args=(tests, root_dir))
+    errors = []
+    thread = Thread(target=lambda: errors.extend(
+        run_tests_serially_thread(tests, root_dir)))
     thread.start()
-    return thread
+    thread.join()
+    return errors
 
 
 def test_umka():
@@ -269,6 +272,7 @@ def test_umka():
     for test in tests_to_run:
         print(f"[{test_i}/{test_count}] Running test {test.name}... ", end = "", flush = True)
         if os.system(f"(cd umka/test && ../umka_shell -ri {test.path} -o {test.out_log})") != 0:
+            failed_tests.append((test, ["abort"]))
             print("ABORT")
         else:
             fail_reasons = []
@@ -297,6 +301,7 @@ def test_umka():
                 message += f"    - {test.ref_png}\n"
                 message += f"    - {test.out_png}"
             print(message)
+    return len(failed_tests)
 
 
 def build_umka():
@@ -322,7 +327,7 @@ def download_umka():
 	if not os.path.exists("umka"):
 		if os.system("git clone https://github.com/KolibriOS/umka") != 0:
 			print("Couldn't clone UMKa repo")
-			exit()
+			sys.exit(1)
 
 
 if __name__ == "__main__":
@@ -340,10 +345,11 @@ if __name__ == "__main__":
     check_tools(tools)
 
     prepare_test_img()
+    failed = 0
     if use_umka:
         download_umka()
         build_umka()
-        test_umka()
+        failed += test_umka()
     tests = collect_tests()
-    serial_executor_thread = run_tests_serially(tests, root_dir)
-    serial_executor_thread.join()
+    failed += len(run_tests_serially(tests, root_dir))
+    sys.exit(1 if failed else 0)
