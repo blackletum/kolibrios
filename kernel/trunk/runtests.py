@@ -2,15 +2,17 @@
 # Copyright 2021 Magomed Kostoev
 # Published under MIT License
 
+import argparse
+import importlib.util
 import os
 import sys
 import urllib
-from importlib.machinery import SourceFileLoader
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from shutil import which
 import timeit
 import urllib.request
 import subprocess
-from threading import Thread
+from threading import Lock
 import filecmp
 import traceback
 import shlex
@@ -19,6 +21,54 @@ sys.path.append('test')
 import common
 
 use_umka = False
+
+
+def physical_cpu_count():
+    """The physical cores among the CPUs this process may run on."""
+    topology = "/sys/devices/system/cpu"
+    try:
+        entries = os.listdir(topology)
+    except OSError:
+        return os.cpu_count() or 1
+    allowed = None
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            allowed = os.sched_getaffinity(0)
+        except OSError:
+            allowed = None
+    cores = set()
+    for entry in entries:
+        suffix = entry[3:]
+        if not entry.startswith("cpu") or not suffix.isdigit():
+            continue
+        if allowed is not None and int(suffix) not in allowed:
+            continue
+        online = os.path.join(topology, entry, "online")
+        if os.path.exists(online):
+            with open(online) as f:
+                if f.read().strip() != "1":
+                    continue
+        siblings = os.path.join(topology, entry, "topology",
+                                "thread_siblings_list")
+        try:
+            with open(siblings) as f:
+                cores.add(f.read().strip())
+        except OSError:
+            continue
+    return len(cores) if cores else os.cpu_count() or 1
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Run the QEMU tests of kernel/trunk/test.")
+    parser.add_argument(
+        "-j", "--jobs", type=int, default=physical_cpu_count(),
+        help="number of tests to run in parallel (default: the physical "
+             "core count)")
+    parser.add_argument(
+        "builds_dir", nargs="?",
+        help="directory holding data/data/kolibri.img and data/kernel/trunk/kernel.mnt.pretest")
+    return parser.parse_args()
 
 
 def log(s, end="\n"):
@@ -95,15 +145,14 @@ def check_tools(tools):
         sys.exit(1)
 
 
-def prepare_test_img():
+def prepare_test_img(builds_dir):
     # Get IMG
     if not os.path.exists("kolibri_test.img"):
-        if len(sys.argv) == 1:
+        if builds_dir is None:
             download("https://builds.kolibrios.org/ci/latest/en_US/data/data/"
                      "kolibri.img", "kolibri_test.img")
         else:
-            builds_eng = sys.argv[1]
-            execute(f"cp {builds_eng}/data/data/kolibri.img kolibri_test.img")
+            execute(f"cp {builds_dir}/data/data/kolibri.img kolibri_test.img")
 
     # Open the IMG
     with open("kolibri_test.img", "rb") as img:
@@ -117,12 +166,11 @@ def prepare_test_img():
 
     # Get test kernel.  The default run goes through the build system every
     # time, so the test exercises this checkout and not a stale image.
-    if len(sys.argv) == 1:
+    if builds_dir is None:
         if check_retcode("tup dbconfig") != 0:
             execute("tup init")
         execute("tup kernel.mnt.pretest")
     elif not os.path.exists("kernel.mnt.pretest"):
-        builds_dir = sys.argv[1]
         kernel_mnt_pretest_subpath = "data/kernel/trunk/kernel.mnt.pretest"
         kernel_mnt_pretest = f"{builds_dir}/{kernel_mnt_pretest_subpath}"
         execute(f"cp {kernel_mnt_pretest} kernel.mnt.pretest", mute=True)
@@ -150,43 +198,66 @@ def collect_tests():
     return tests
 
 
-def run_tests_serially_thread(tests, root_dir):
-    print("\nRunning QEMU tests.")
-    errors = []
-    test_number = 1
-    for test in tests:
-        test_dir = f"{root_dir}/{test}"
+def run_test(test, root_dir, number, total, print_lock):
+    test_dir = f"{root_dir}/{test}"
+    start = timeit.default_timer()
+    try:
+        module_name = "qemu_test_" + test.replace("/", "_").replace("-", "_")
+        spec = importlib.util.spec_from_file_location(
+            module_name, f"{test_dir}/test.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.run(root_dir, test_dir)
+    except common.TestException as exception:
+        result = exception.kind()
+        error = (test, exception)
+    except Exception as exception:
+        result = "FAILURE"
+        error = (test, exception)
+    else:
+        result = "SUCCESS"
+        error = None
+    finish = timeit.default_timer()
+    with print_lock:
+        print(f"[{number}/{total}] {test}... {result} "
+              f"({finish - start:.2f} seconds)", flush=True)
+    return error
 
-        print(f"[{test_number}/{len(tests)}] {test}... ", end="", flush=True)
-        start = timeit.default_timer()
-        try:
-            loader = SourceFileLoader("test", f"{test_dir}/test.py")
-            loader.load_module().run(root_dir, test_dir)
-        except common.TestException as exception:
-            result = exception.kind()
-            errors.append((test, exception))
-        else:
-            result = "SUCCESS"
-        finish = timeit.default_timer()
-        print(f"{result} ({finish - start:.2f} seconds)")
 
-        test_number += 1
-    if len(errors) != 0:
-        print("Some tests failed:")
-        for error in errors:
-            test, exception = error
-            print(f"\n{test}: {str(exception)}\n\nTraceback:")
-            traceback.print_tb(exception.__traceback__)
+def report_errors(errors):
+    if not errors:
+        return
+    print("Some tests failed:")
+    for test, exception in errors:
+        print(f"\n{test}: {str(exception)}\n\nTraceback:")
+        traceback.print_tb(exception.__traceback__)
+        if isinstance(exception, common.TestException):
             print(f"\nQemu command:\n  {exception.cmd()}\n")
-    return errors
 
 
-def run_tests_serially(tests, root_dir):
+def run_tests(tests, root_dir, jobs):
+    print("\nRunning QEMU tests.")
+    total = len(tests)
+    print_lock = Lock()
     errors = []
-    thread = Thread(target=lambda: errors.extend(
-        run_tests_serially_thread(tests, root_dir)))
-    thread.start()
-    thread.join()
+
+    def task(number, test):
+        return run_test(test, root_dir, number, total, print_lock)
+
+    if jobs <= 1:
+        for number, test in enumerate(tests, 1):
+            error = task(number, test)
+            if error:
+                errors.append(error)
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = [pool.submit(task, number, test)
+                       for number, test in enumerate(tests, 1)]
+            for future in as_completed(futures):
+                error = future.result()
+                if error:
+                    errors.append(error)
+    report_errors(errors)
     return errors
 
 
@@ -331,6 +402,7 @@ def download_umka():
 
 
 if __name__ == "__main__":
+    args = parse_args()
     root_dir = os.getcwd()
 
     # Check available tools
@@ -344,12 +416,12 @@ if __name__ == "__main__":
         tools.append(["make", "make"])
     check_tools(tools)
 
-    prepare_test_img()
+    prepare_test_img(args.builds_dir)
     failed = 0
     if use_umka:
         download_umka()
         build_umka()
         failed += test_umka()
     tests = collect_tests()
-    failed += len(run_tests_serially(tests, root_dir))
+    failed += len(run_tests(tests, root_dir, args.jobs))
     sys.exit(1 if failed else 0)
