@@ -26,8 +26,6 @@ from lib.tup import run_tup
 sys.path.append('test')
 import common
 
-use_umka = False
-
 
 def physical_cpu_count():
     """The physical cores among the CPUs this process may run on."""
@@ -71,6 +69,9 @@ def parse_args():
         "-j", "--jobs", type=int, default=physical_cpu_count(),
         help="number of tests to run in parallel (default: the physical "
              "core count)")
+    parser.add_argument(
+        "--umka", action="store_true",
+        help="also run the UMKa tests")
     parser.add_argument(
         "builds_dir", nargs="?",
         help="directory holding data/data/kolibri.img and data/kernel/trunk/kernel.mnt.pretest")
@@ -369,14 +370,14 @@ if __name__ == "__main__":
         ["fasm", "fasm"],
         ["tup", "tup"],
     ]
-    if use_umka:
+    if args.umka:
         tools.append(["git", "git"])
         tools.append(["make", "make"])
     check_tools(tools)
 
     prepare_test_img(args.builds_dir)
     failed = 0
-    if use_umka:
+    if args.umka:
         download_umka()
         build_umka()
         failed += test_umka(args.jobs)
