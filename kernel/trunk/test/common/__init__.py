@@ -98,7 +98,7 @@ class Qemu:
     def wait(self, seconds):
         time.sleep(seconds)
 
-def run_qemu(root_dir, test_dir, debug_log):
+def run_qemu(root_dir, test_dir, debug_log, extra_flags = ""):
     # Make local copy of IMG, so we will be able to run the test in parallel
     if os.path.exists(f"{test_dir}/kolibri_test.img"): # If previous test run interrupted the file may be busy
         os.remove(f"{test_dir}/kolibri_test.img")
@@ -112,6 +112,8 @@ def run_qemu(root_dir, test_dir, debug_log):
     flags += f"-drive format=raw,file={test_dir}/kolibri_test.img,index=0,if=floppy -boot a "
     flags += "-vga vmware "
     flags += "-net nic,model=rtl8139 -net user "
+    if extra_flags:
+        flags += f"{extra_flags} "
     if is_win32():
         qemu_full_path = shutil.which(qemu_command)
         qemu_directory = os.path.dirname(qemu_full_path)
@@ -125,10 +127,10 @@ def run_qemu(root_dir, test_dir, debug_log):
         a = shlex.split(s)
         return subprocess.Popen(a, bufsize = 0, stdout = qemu_stdout, stderr = qemu_stderr, stdin = subprocess.DEVNULL, start_new_session = True)
 
-def run(root_dir, test_dir):
+def run(root_dir, test_dir, extra_flags = ""):
     debug_log = f"{test_dir}/debug.log"
     if os.path.exists(debug_log):
         os.remove(debug_log)
-    popen = run_qemu(root_dir, test_dir, debug_log)
+    popen = run_qemu(root_dir, test_dir, debug_log, extra_flags)
     return Qemu(popen, debug_log)
 
