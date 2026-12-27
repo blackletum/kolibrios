@@ -71,15 +71,15 @@
 #7 **** Система
 00 Файловые менеджеры > |@8
 00 Спец. возможности  > |@9
+24 Консоль SHELL        |shell
+24 Терминал             |terminal
+48 Диспетчер процессов  |cpu
+51 Виртуальные диски    |tmpdisk
+05 Сохранение образа    |rdsave
+33 Онлайн-обновление  * |/kolibrios/utils/osupdate
 59 Горячие клавиши      |mykey
 56 Буфер обмена         |develop/clipview
 62 Календарь            |calendar
-33 Онлайн-обновление  * |/kolibrios/utils/osupdate
-48 Диспетчер процессов  |cpu
-24 Терминал             |terminal
-05 Сохранение образа    |rdsave
-24 Консоль SHELL        |shell
-51 Виртуальные диски    |tmpdisk
 #8 **** Система > ФМ
 50 Eolite               |File Managers/Eolite
 05 KFM2                 |File Managers/kfm2
@@ -105,28 +105,28 @@
 25 Сетевые устройства   |network/netcfg
 47 Статус сети          |network/netstat
 #12 **** Сеть > Клиенты
-13 IRC-клиент           |network/ircc
-20 FTP-клиент           |network/ftpc
-20 TFTP-клиент          |network/tftpc
-24 Ping                 |network/ping
-24 Telnet-клиент        |network/telnet
-24 Клиент Synergy       |network/synergyc
-24 DNS-запрос           |network/nslookup
-61 VNC-клиент           |network/vncc
-33 HTTPGet              |network/httpget
-33 Загрузчик            |network/dl
 12 Браузер WebView      |network/webview
 12 Браузер NetSurf      |network/netsurf
+33 Загрузчик            |network/dl
+33 HTTPGet              |network/httpget
+20 FTP-клиент           |network/ftpc
+20 TFTP-клиент          |network/tftpc
+13 IRC-клиент           |network/ircc
+24 Telnet-клиент        |network/telnet
+61 VNC-клиент           |network/vncc
+24 Клиент Synergy       |network/synergyc
+24 Ping                 |network/ping
+24 DNS-запрос           |network/nslookup
 #13 **** Сеть > Серверы
 24 FTP-сервер           |network/ftpd
 #14 **** Разное
 00 Эмуляторы*         > |@6
 16 Аналоговые часы      |aclock
 16 Бинарные часы        |demos/bcdclk
-18 Читалка FB2          |fb2read
 53 Секундомер           |timer
 45 Создание скриншотов  |scrshoot
 45 Простой скриншотер   |easyshot
+18 Читалка FB2          |fb2read
 03 Просмотр RTF         |rtfread
 21 Таблица Менделеева * |/kolibrios/utils/period
 59 Тренажёр KJIABuIIIA* |/kolibrios/games/klavisha/klavisha

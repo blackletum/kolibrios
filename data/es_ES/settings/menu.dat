@@ -71,15 +71,15 @@
 #7 **** SISTEMA
 00 Gestor de archivos > |@8
 00 Accesibilidad      > |@9
+24 Shell                |shell
+24 Terminal             |terminal
+48 Gestor de procesos   |cpu
+51 Discos virtuales     |tmpdisk
+05 Guardar disco RAM    |rdsave
+33 Actualizar sistema * |/kolibrios/utils/osupdate
 59 Atajos de teclado    |mykey
 56 Portapapeles         |develop/clipview
 62 Calendario           |calendar
-33 Actualizar sistema * |/kolibrios/utils/osupdate
-48 Gestor de procesos   |cpu
-24 Terminal             |terminal
-05 Guardar disco RAM    |rdsave
-24 Shell                |shell
-51 Discos virtuales     |tmpdisk
 #8 **** GESTOR DE ARCHIVOS
 50 Eolite               |File Managers/Eolite
 05 KFM2                 |File Managers/kfm2
@@ -105,27 +105,27 @@
 25 Dispositivos de red  |network/netcfg
 47 Estado de red        |network/netstat
 #12 **** CLIENTES
-13 Cliente IRC          |network/ircc
-20 Cliente FTP          |network/ftpc
-20 Cliente TFTP         |network/tftpc
-24 Ping                 |network/ping
-24 Cliente Telnet       |network/telnet
-24 Cliente Synergy      |network/synergyc
-24 Consulta DNS         |network/nslookup
-61 Cliente VNC          |network/vncc
-33 HTTPGet              |network/httpget
-33 Descargador          |network/dl
 12 Navegador WebView    |network/webview
 12 Navegador NetSurf    |network/netsurf
+33 Descargador          |network/dl
+33 HTTPGet              |network/httpget
+20 Cliente FTP          |network/ftpc
+20 Cliente TFTP         |network/tftpc
+13 Cliente IRC          |network/ircc
+24 Cliente Telnet       |network/telnet
+61 Cliente VNC          |network/vncc
+24 Cliente Synergy      |network/synergyc
+24 Ping                 |network/ping
+24 Consulta DNS         |network/nslookup
 #13 **** SERVIDORES
 24 Servidor FTP         |network/ftpd
 #14 **** OTROS
 00 Emuladores*        > |@6
 16 Reloj analogico      |aclock
 16 Reloj binario        |demos/bcdclk
-18 Lector FB2           |fb2read
 53 Cronometro           |timer
 45 Captura de pantalla  |scrshoot
 45 Captura sencilla     |easyshot
+18 Lector FB2           |fb2read
 03 Lector RTF           |rtfread
 ##
