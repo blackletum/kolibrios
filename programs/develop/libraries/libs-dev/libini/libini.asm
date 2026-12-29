@@ -663,7 +663,7 @@ locals
   buf rb 16
 endl
 
-	push	ecx edx edi
+	push	ebx ecx edx edi
 
 	lea	edi, [buf]
 	mov	ecx, 10
@@ -686,7 +686,7 @@ endl
 
 	stdcall ini.set_str, [_f_name], [_sec_name], [_key_name], eax, edi
 
-	pop	edi edx ecx
+	pop	edi edx ecx ebx
 	ret
 endp
 
