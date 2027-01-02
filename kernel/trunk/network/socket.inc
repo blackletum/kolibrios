@@ -781,6 +781,7 @@ socket_close:
 
         cmp     [eax + SOCKET.Protocol], IP_PROTO_TCP
         jne     .free
+        or      [eax + SOCKET.state], SS_NOFDREF                ; the application is gone
         test    [eax + SOCKET.state], SS_ISDISCONNECTING
         jnz     @f
         call    tcp_disconnect
@@ -2060,17 +2061,7 @@ socket_alloc:
         test    ebx, ebx
         jz      @f
 
-        pusha
-        lea     ecx, [ebx + SOCKET.mutex]
-        call    mutex_lock
-        popa
-
         mov     [ebx + SOCKET.PrevPtr], eax
-
-        pusha
-        lea     ecx, [ebx + SOCKET.mutex]
-        call    mutex_unlock
-        popa
        @@:
 
         mov     [net_sockets + SOCKET.NextPtr], eax
